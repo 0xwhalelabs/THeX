@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="ko" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hybrid Prediction Market Prototype</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        gray: {
+                            750: '#2d3748',
+                            850: '#1a202c',
+                            900: '#171923',
+                            950: '#0d1117',
+                        },
+                        green: {
+                            DEFAULT: '#00c087',
+                            dim: 'rgba(0, 192, 135, 0.1)',
+                        },
+                        red: {
+                            DEFAULT: '#ff4d4d',
+                            dim: 'rgba(255, 77, 77, 0.1)',
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', "Liberation Mono", "Courier New", 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        .scroll-hide::-webkit-scrollbar { display: none; }
+        .scroll-hide { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* Animation for flashes */
+        @keyframes flash-green { 0% { background-color: rgba(0, 192, 135, 0.3); } 100% { background-color: transparent; } }
+        @keyframes flash-red { 0% { background-color: rgba(255, 77, 77, 0.3); } 100% { background-color: transparent; } }
+        .flash-bg-green { animation: flash-green 0.5s ease-out; }
+        .flash-bg-red { animation: flash-red 0.5s ease-out; }
+    </style>
+</head>
+<body class="bg-gray-950 text-gray-100 h-screen flex flex-col overflow-hidden">
+
+    <!-- Header -->
+    <header class="h-14 border-b border-gray-800 flex items-center justify-between px-4 bg-gray-900 shrink-0">
+        <div class="flex items-center gap-4">
+            <div class="font-bold text-xl tracking-tighter text-blue-500">THe<span class="text-white">X</span></div>
+            <div class="hidden md:flex gap-4 text-sm text-gray-400">
+                <span class="hover:text-white cursor-pointer">Markets</span>
+                <span class="hover:text-white cursor-pointer">Portfolio</span>
+                <span class="hover:text-white cursor-pointer">Leaderboard</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <div class="flex flex-col items-end text-xs">
+                <span class="text-gray-400">Balance</span>
+                <span class="font-mono text-green-400" id="header-balance">1,000.00 USDC</span>
+            </div>
+            <button class="bg-gray-800 hover:bg-gray-700 border border-gray-700 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors">
+                0x1234...abcd
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Layout -->
+    <main class="flex-1 flex flex-col md:flex-row overflow-hidden">
+        
+        <!-- LEFT COLUMN: Chart & Info -->
+        <div class="flex-1 flex flex-col min-w-0 border-r border-gray-800">
+            
+            <!-- Market Title Area -->
+            <div class="p-4 border-b border-gray-800 bg-gray-900/50">
+                <div class="flex items-start justify-between">
+                    <div class="flex gap-3">
+                        <div class="w-12 h-12 bg-blue-600 rounded-lg flex items-center justify-center text-2xl shrink-0">₿</div>
+                        <div>
+                            <h1 class="font-bold text-lg leading-tight">Will Bitcoin hit $100k by end of 2024?</h1>
+                            <div class="flex items-center gap-2 mt-1 text-sm">
+                                <span class="text-gray-400">Ends Dec 31, 2024</span>
+                                <span class="px-1.5 py-0.5 bg-gray-800 rounded text-xs text-gray-400 border border-gray-700">Volume $4.2M</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-3xl font-bold font-mono text-green" id="market-price">65¢</div>
+                        <div class="text-xs text-gray-400">Probability</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chart Container -->
+            <div class="flex-1 relative bg-gray-950 w-full h-full min-h-[300px]" id="chart-container">
+                <canvas id="wormChart" class="w-full h-full block"></canvas>
+                <!-- Live Indicator -->
+                <div class="absolute top-4 left-4 flex items-center gap-2 px-2 py-1 bg-gray-900/80 rounded border border-gray-800 backdrop-blur-sm">
+                    <div class="w-2 h-2 rounded-full bg-green animate-pulse"></div>
+                    <span class="text-xs font-bold text-gray-300">LIVE</span>
+                </div>
+            </div>
+
+            <!-- My Position (Bottom Panel) -->
+            <div class="h-48 border-t border-gray-800 bg-gray-900 p-4 overflow-y-auto">
+                <h3 class="text-xs font-bold text-gray-500 uppercase mb-3">My Position</h3>
+                <div id="position-empty" class="flex flex-col items-center justify-center h-24 text-gray-600 text-sm">
+                    <p>No active positions</p>
+                </div>
+                <div id="position-active" class="hidden">
+                    <div class="grid grid-cols-4 gap-4 text-sm">
+                        <div class="bg-gray-800 p-3 rounded border border-gray-700">
+                            <div class="text-gray-400 text-xs mb-1">Side</div>
+                            <div class="font-bold text-green" id="pos-side">YES</div>
+                        </div>
+                        <div class="bg-gray-800 p-3 rounded border border-gray-700">
+                            <div class="text-gray-400 text-xs mb-1">Shares</div>
+                            <div class="font-mono font-bold" id="pos-shares">0</div>
+                        </div>
+                        <div class="bg-gray-800 p-3 rounded border border-gray-700">
+                            <div class="text-gray-400 text-xs mb-1">Avg Price</div>
+                            <div class="font-mono" id="pos-avg">0¢</div>
+                        </div>
+                        <div class="bg-gray-800 p-3 rounded border border-gray-700">
+                            <div class="text-gray-400 text-xs mb-1">Return</div>
+                            <div class="font-mono font-bold" id="pos-pnl">0.00x</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- RIGHT COLUMN: Orderbook & Trade -->
+        <div class="w-full md:w-[360px] flex flex-col bg-gray-900 shrink-0">
+            
+            <!-- Orderbook -->
+            <div class="h-1/2 flex flex-col border-b border-gray-800">
+                <div class="px-3 py-2 border-b border-gray-800 text-xs font-bold text-gray-500 uppercase flex justify-between">
+                    <span>Order Book</span>
+                    <span>Spread: <span class="text-gray-300">1¢</span></span>
+                </div>
+                
+                <!-- Asks (Sell Orders) -->
+                <div class="flex-1 overflow-hidden flex flex-col-reverse justify-end" id="asks-container">
+                    <!-- JS generated -->
+                </div>
+                
+                <!-- Current Price Middleware -->
+                <div class="py-2 border-y border-gray-800 bg-gray-800/50 text-center font-mono font-bold text-lg text-white" id="mid-price-display">
+                    65¢
+                </div>
+
+                <!-- Bids (Buy Orders) -->
+                <div class="flex-1 overflow-hidden" id="bids-container">
+                    <!-- JS generated -->
+                </div>
+            </div>
+
+            <!-- Trade Panel -->
+            <div class="flex-1 flex flex-col p-4">
+                <!-- Tabs -->
+                <div class="flex bg-gray-800 p-1 rounded-lg mb-4">
+                    <button id="btn-tab-yes" class="flex-1 py-2 rounded text-sm font-bold bg-green text-gray-900 transition-all shadow-lg" onclick="setSide('YES')">Yes</button>
+                    <button id="btn-tab-no" class="flex-1 py-2 rounded text-sm font-bold text-gray-400 hover:text-white transition-all" onclick="setSide('NO')">No</button>
+                </div>
+
+                <!-- Price Info -->
+                <div class="flex justify-between text-sm mb-4 px-1">
+                    <span class="text-gray-400">Price per share</span>
+                    <span class="font-mono font-bold text-white" id="trade-price">65¢</span>
+                </div>
+
+                <!-- Amount Input -->
+                <div class="mb-4">
+                    <div class="flex justify-between text-xs text-gray-400 mb-1">
+                        <span>Amount (USDC)</span>
+                        <span>Max: <span id="max-usdc" class="cursor-pointer underline">1000</span></span>
+                    </div>
+                    <div class="relative">
+                        <input type="number" id="input-amount" class="w-full bg-gray-950 border border-gray-700 rounded-lg py-3 px-3 text-white font-mono focus:outline-none focus:border-blue-500" placeholder="0.00" oninput="calculateShares()">
+                        <div class="absolute right-3 top-3 text-gray-500 text-sm">USDC</div>
+                    </div>
+                </div>
+
+                <!-- Est. Shares -->
+                <div class="flex justify-between text-sm mb-6 px-1 py-2 bg-gray-800/50 rounded">
+                    <span class="text-gray-400">Est. Shares</span>
+                    <span class="font-mono font-bold text-white" id="est-shares">0.00</span>
+                </div>
+
+                <!-- Action Button -->
+                <button id="btn-action" class="w-full py-4 rounded-lg font-bold text-lg bg-green text-gray-900 hover:opacity-90 transition-transform active:scale-95 shadow-lg shadow-green/20" onclick="placeOrder()">
+                    Buy YES
+                </button>
+                
+                <p class="text-[10px] text-gray-500 text-center mt-3">
+                    Orders are signed via EIP-712 (No Gas)
+                </p>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // --- State ---
+        let state = {
+            balance: 1000.00,
+            marketPrice: 65, // in cents
+            side: 'YES', // YES or NO
+            position: {
+                shares: 0,
+                avgPrice: 0, // in cents
+                invested: 0
+            }
+        };
+
+        // --- Mock Orderbook Data ---
+        // Price in cents, Size in shares
+        const asks = [
+            { p: 70, s: 1200 }, { p: 69, s: 500 }, { p: 68, s: 850 }, { p: 67, s: 2000 }, { p: 66, s: 350 }
+        ];
+        const bids = [
+            { p: 65, s: 400 }, { p: 64, s: 1500 }, { p: 63, s: 800 }, { p: 62, s: 2500 }, { p: 60, s: 5000 }
+        ];
+
+        // --- DOM Elements ---
+        const els = {
+            marketPrice: document.getElementById('market-price'),
+            tradePrice: document.getElementById('trade-price'),
+            midPriceDisplay: document.getElementById('mid-price-display'),
+            headerBalance: document.getElementById('header-balance'),
+            maxUsdc: document.getElementById('max-usdc'),
+            inputAmount: document.getElementById('input-amount'),
+            estShares: document.getElementById('est-shares'),
+            btnAction: document.getElementById('btn-action'),
+            posEmpty: document.getElementById('position-empty'),
+            posActive: document.getElementById('position-active'),
+            posSide: document.getElementById('pos-side'),
+            posShares: document.getElementById('pos-shares'),
+            posAvg: document.getElementById('pos-avg'),
+            posPnl: document.getElementById('pos-pnl'),
+            asksContainer: document.getElementById('asks-container'),
+            bidsContainer: document.getElementById('bids-container')
+        };
+
+        // --- Initialization ---
+        function init() {
+            renderOrderbook();
+            updateUI();
+            requestAnimationFrame(animateChart);
+            
+            // Random price movement simulation
+            setInterval(() => {
+                const change = Math.random() > 0.5 ? 1 : -1;
+                if (Math.random() > 0.7) {
+                    state.marketPrice = Math.max(1, Math.min(99, state.marketPrice + change));
+                    updateTargetPrice(state.marketPrice);
+                    updateUI();
+                    
+                    // Highlight price change
+                    const color = change > 0 ? 'text-green' : 'text-red-500';
+                    els.midPriceDisplay.className = `py-2 border-y border-gray-800 bg-gray-800/50 text-center font-mono font-bold text-lg ${color}`;
+                    setTimeout(() => els.midPriceDisplay.className = "py-2 border-y border-gray-800 bg-gray-800/50 text-center font-mono font-bold text-lg text-white", 300);
+                }
+            }, 800);
+        }
+
+        // --- Logic: Trade Panel ---
+        function setSide(side) {
+            state.side = side;
+            
+            // UI Toggle
+            const btnYes = document.getElementById('btn-tab-yes');
+            const btnNo = document.getElementById('btn-tab-no');
+            
+            if (side === 'YES') {
+                btnYes.className = "flex-1 py-2 rounded text-sm font-bold bg-green text-gray-900 transition-all shadow-lg";
+                btnNo.className = "flex-1 py-2 rounded text-sm font-bold text-gray-400 hover:text-white transition-all";
+                els.btnAction.innerText = "Buy YES";
+                els.btnAction.className = "w-full py-4 rounded-lg font-bold text-lg bg-green text-gray-900 hover:opacity-90 transition-transform active:scale-95 shadow-lg shadow-green/20";
+            } else {
+                btnYes.className = "flex-1 py-2 rounded text-sm font-bold text-gray-400 hover:text-white transition-all";
+                btnNo.className = "flex-1 py-2 rounded text-sm font-bold bg-red text-white transition-all shadow-lg";
+                els.btnAction.innerText = "Buy NO (Sell YES)"; // Context: Buying NO is functionally Selling YES/Shorting
+                els.btnAction.className = "w-full py-4 rounded-lg font-bold text-lg bg-red text-white hover:opacity-90 transition-transform active:scale-95 shadow-lg shadow-red/20";
+            }
+            
+            calculateShares();
+            updateUI();
+        }
+
+        function getExecutionPrice() {
+            // Simple logic: Buy YES @ Ask, Buy NO @ (100 - Bid)
+            // If Side is YES: We buy at Ask price (e.g. 66)
+            // If Side is NO: We are "selling" YES. We sell at Bid price (e.g. 65). NO price = 100 - 65 = 35.
+            if (state.side === 'YES') return state.marketPrice + 1; // Simulated Ask
+            else return 100 - (state.marketPrice); // Simulated NO Price
+        }
+
+        function calculateShares() {
+            const amount = parseFloat(els.inputAmount.value) || 0;
+            const price = getExecutionPrice();
+            const shares = amount > 0 ? (amount / (price / 100)) : 0;
+            els.estShares.innerText = shares.toFixed(2);
+        }
+
+        function placeOrder() {
+            const amount = parseFloat(els.inputAmount.value);
+            if (!amount || amount <= 0 || amount > state.balance) {
+                alert("Invalid amount");
+                return;
+            }
+
+            // Execute
+            state.balance -= amount;
+            
+            // Update Position
+            const price = getExecutionPrice();
+            const newShares = amount / (price / 100);
+            
+            // Average Price Calculation
+            const totalInvested = state.position.invested + amount;
+            const totalShares = state.position.shares + newShares;
+            const newAvg = (totalInvested / totalShares) * 100; // back to cents
+
+            // For simplicity, we just accumulate "Long" positions for the demo
+            // In a real app, Buying NO would be a separate position or reduce YES.
+            // Here we just override to show the latest trade type for the UX demo.
+            state.position.shares = totalShares;
+            state.position.invested = totalInvested;
+            state.position.avgEntryPrice = newAvg; // Simplified
+            
+            els.inputAmount.value = "";
+            calculateShares();
+            updateUI();
+            
+            // Flash Effect
+            const flashColor = state.side === 'YES' ? 'flash-bg-green' : 'flash-bg-red';
+            document.body.classList.add(flashColor);
+            setTimeout(() => document.body.classList.remove(flashColor), 500);
+            
+            // Add impulsive bounce to chart
+            chartVelocity += (state.side === 'YES' ? 5 : -5);
+        }
+
+        function updateUI() {
+            els.headerBalance.innerText = state.balance.toLocaleString('en-US', {minimumFractionDigits: 2}) + " USDC";
+            els.maxUsdc.innerText = state.balance.toFixed(2);
+            
+            // Prices
+            els.marketPrice.innerText = state.marketPrice + "¢";
+            els.midPriceDisplay.innerText = state.marketPrice + "¢";
+            els.tradePrice.innerText = getExecutionPrice() + "¢";
+
+            // Position Panel
+            if (state.position.shares > 0) {
+                els.posEmpty.classList.add('hidden');
+                els.posActive.classList.remove('hidden');
+                
+                els.posSide.innerText = state.side; // Show last active side
+                els.posSide.className = state.side === 'YES' ? "font-bold text-green" : "font-bold text-red";
+                els.posShares.innerText = state.position.shares.toFixed(1);
+                els.posAvg.innerText = state.position.avgEntryPrice.toFixed(1) + "¢";
+                
+                // PnL Calculation
+                // If Long YES: Current Bid / Avg Price
+                // If Long NO: Current No Price / Avg No Price
+                // Simplified:
+                let currentValuationPrice = state.side === 'YES' ? state.marketPrice : (100 - state.marketPrice);
+                let pnl = currentValuationPrice / state.position.avgEntryPrice;
+                
+                let pnlText = pnl.toFixed(2) + "x";
+                let pnlColor = pnl >= 1 ? "text-green" : "text-red-500";
+                
+                els.posPnl.innerText = pnlText;
+                els.posPnl.className = `font-mono font-bold ${pnlColor}`;
+
+            } else {
+                els.posEmpty.classList.remove('hidden');
+                els.posActive.classList.add('hidden');
+            }
+        }
+
+        // --- Logic: Orderbook Render ---
+        function renderOrderbook() {
+            // Render Asks
+            els.asksContainer.innerHTML = asks.map(a => `
+                <div class="flex justify-between px-3 py-1 hover:bg-gray-800 cursor-pointer relative group">
+                    <div class="absolute inset-0 bg-red-dim w-[${Math.min(a.s/20, 100)}%] transition-all"></div>
+                    <span class="text-red-500 z-10 font-mono">${a.p}¢</span>
+                    <span class="text-gray-400 z-10 text-xs font-mono group-hover:text-white">${a.s.toLocaleString()}</span>
+                </div>
+            `).join('');
+
+            // Render Bids
+            els.bidsContainer.innerHTML = bids.map(b => `
+                <div class="flex justify-between px-3 py-1 hover:bg-gray-800 cursor-pointer relative group">
+                    <div class="absolute inset-0 bg-green-dim w-[${Math.min(b.s/50, 100)}%] transition-all"></div>
+                    <span class="text-green z-10 font-mono">${b.p}¢</span>
+                    <span class="text-gray-400 z-10 text-xs font-mono group-hover:text-white">${b.s.toLocaleString()}</span>
+                </div>
+            `).join('');
+        }
+
+        // --- Logic: Worm Chart (Canvas) ---
+        const canvas = document.getElementById('wormChart');
+        const ctx = canvas.getContext('2d');
+        let chartPoints = [];
+        const maxPoints = 100;
+        let chartY = 50; // 0-100 scale
+        let targetY = 50;
+        let chartVelocity = 0;
+        const tension = 0.05;
+        const friction = 0.85;
+
+        // Init points
+        for(let i=0; i<maxPoints; i++) chartPoints.push(50);
+
+        function resizeCanvas() {
+            const container = document.getElementById('chart-container');
+            canvas.width = container.offsetWidth;
+            canvas.height = container.offsetHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function updateTargetPrice(price) {
+            targetY = 100 - price; // Invert because canvas Y 0 is top
+        }
+
+        function animateChart() {
+            // Spring Physics
+            const force = (targetY - chartY) * tension;
+            chartVelocity += force;
+            chartVelocity *= friction;
+            chartY += chartVelocity;
+
+            // Shift Array
+            chartPoints.push(chartY);
+            if(chartPoints.length > maxPoints) chartPoints.shift();
+
+            // Draw
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            const w = canvas.width;
+            const h = canvas.height;
+            const step = w / (maxPoints - 1);
+
+            // Gradient
+            const gradient = ctx.createLinearGradient(0, 0, 0, h);
+            gradient.addColorStop(0, 'rgba(0, 192, 135, 0.2)');
+            gradient.addColorStop(1, 'rgba(0, 192, 135, 0.0)');
+
+            ctx.beginPath();
+            ctx.moveTo(0, h); // Start bottom left
+            ctx.lineTo(0, (chartPoints[0] / 100) * h); // First point
+
+            for (let i = 1; i < chartPoints.length; i++) {
+                // Smooth curve (Bezier)
+                const x = i * step;
+                const y = (chartPoints[i] / 100) * h;
+                const prevX = (i - 1) * step;
+                const prevY = (chartPoints[i - 1] / 100) * h;
+                
+                const cp1x = prevX + (step / 2);
+                const cp1y = prevY;
+                const cp2x = x - (step / 2);
+                const cp2y = y;
+                
+                ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y);
+            }
+
+            ctx.lineTo(w, h); // Bottom right
+            ctx.closePath();
+            ctx.fillStyle = gradient;
+            ctx.fill();
+
+            // Line Stroke
+            ctx.beginPath();
+            ctx.moveTo(0, (chartPoints[0] / 100) * h);
+            for (let i = 1; i < chartPoints.length; i++) {
+                const x = i * step;
+                const y = (chartPoints[i] / 100) * h;
+                const prevX = (i - 1) * step;
+                const prevY = (chartPoints[i - 1] / 100) * h;
+                const cp1x = prevX + (step / 2);
+                const cp1y = prevY;
+                const cp2x = x - (step / 2);
+                const cp2y = y;
+                ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y);
+            }
+            ctx.strokeStyle = '#00c087';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // Head Dot
+            const lastY = (chartPoints[chartPoints.length-1] / 100) * h;
+            ctx.beginPath();
+            ctx.arc(w, lastY, 4, 0, Math.PI * 2);
+            ctx.fillStyle = '#fff';
+            ctx.fill();
+            ctx.shadowColor = 'rgba(0, 192, 135, 0.8)';
+            ctx.shadowBlur = 10;
+
+            requestAnimationFrame(animateChart);
+        }
+
+        init();
+
+    </script>
+</body>
+</html>
